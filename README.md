@@ -82,9 +82,9 @@ pip install -r requirements.txt
 pip install pyiqa==0.1.13 --no-deps
 
 cd detectron2 
-pip install -e .
+pip install -e . --no-deps --no-build-isolation --config-settings editable_mode=compat
 cd testr 
-pip install -e . --no-deps
+pip install -e . --no-deps --no-build-isolation --config-settings editable_mode=compat
 ```
 
 ### Download Pretrained Weights and Dataset

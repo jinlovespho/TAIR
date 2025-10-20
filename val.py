@@ -1,6 +1,6 @@
 import re
 import os
-import csv
+import cv2
 import json
 import argparse
 import wandb
@@ -16,6 +16,7 @@ import torch
 import torch.nn as nn
 import torchvision.transforms as T
 import torchvision.transforms.functional as TF
+from torchvision.utils import save_image 
 
 from accelerate.utils import set_seed
 from terediff.utils.common import instantiate_from_config, text_to_image
@@ -40,14 +41,34 @@ def main(args):
     # load logging tools and ckpt directory
     if accelerator.is_main_process:
         _, _, exp_name, _ = initialize.load_experiment_settings(accelerator, cfg)
-        cfg.exp_name = exp_name
+        
+    
+    exp_name = 'terediff'
+    if cfg.prompter_args.text_cond_prompt == 'pred_vlm':
+        
+        if cfg.dataset.val_dataset_name == 'realtext':
+            vlm_captioner = cfg.data.val.realtext.vlm_captioner
+        elif cfg.dataset.val_dataset_name == 'satext_lv3':
+            vlm_captioner = cfg.data.val.satext_lv3.vlm_captioner
+        elif cfg.dataset.val_dataset_name == 'satext_lv2':
+            vlm_captioner = cfg.data.val.satext_lv2.vlm_captioner
+        elif cfg.dataset.val_dataset_name == 'satext_lv1':
+            vlm_captioner = cfg.data.val.satext_lv1.vlm_captioner
+        cfg.vlm_captioner = vlm_captioner
+        
+        exp_name = f'{exp_name}_{cfg.data.val.start_point}startpoint_{cfg.prompter_args.text_cond_prompt}prompt_{vlm_captioner}'
+    
+    else:
+        exp_name = f'{exp_name}_{cfg.prompter_args.text_cond_prompt}prompt'
+    cfg.exp_name = exp_name
+    
     
     
     # load data annotation
-    if cfg.dataset.val_dataset_name == 'RealText' or \
-        cfg.dataset.val_dataset_name == 'SATextLv1' or \
-            cfg.dataset.val_dataset_name == 'SATextLv2' or \
-                cfg.dataset.val_dataset_name == 'SATextLv3':
+    if cfg.dataset.val_dataset_name == 'realtext' or \
+        cfg.dataset.val_dataset_name == 'satext_lv1' or \
+            cfg.dataset.val_dataset_name == 'satext_lv2' or \
+                cfg.dataset.val_dataset_name == 'satext_lv3':
 
         gt_imgs = sorted(os.listdir(f'{cfg.dataset.gt_img_path}'))  
         lq_imgs = sorted(os.listdir(f'{cfg.dataset.lq_img_path}'))
@@ -313,8 +334,30 @@ def main(args):
         val_gt_prompt = val_gt_json[gt_id]['gtprompts']
         
         
-        # the inital prompt is null prompt
-        val_prompt = [""]
+        # gt prompt 
+        if cfg.prompter_args.text_cond_prompt == 'gt':
+            texts = [f'"{t}"' for t in val_gt_text]
+            if cfg.prompter_args.prompt_style == 'CAPTION':
+                # val_init_prompt = [f'The image features the texts {", ".join(texts)} that appear clearly on signs, boards, buildings, or other objects.']
+                val_init_prompt = f"A realistic scene where the texts {', '.join(texts) } appear clearly on signs, boards, buildings, or other objects."
+            elif cfg.prompter_args.prompt_style == 'TAG':
+                val_init_prompt = [f"{', '.join(texts)}"]
+                
+        # text spotting module prompt
+        elif cfg.prompter_args.text_cond_prompt == 'pred_tsm':
+            val_init_prompt = ['']
+            
+        # vlm prompt 
+        elif cfg.prompter_args.text_cond_prompt == 'pred_vlm':
+            val_init_prompt = [val_vlm_cap]
+            
+        # null prompt 
+        elif cfg.prompter_args.text_cond_prompt == 'null':
+            val_init_prompt = ['']
+        
+        
+        
+        
         
         
         start = torch.cuda.Event(enable_timing=True)
@@ -325,7 +368,7 @@ def main(args):
         # inference 
         with torch.no_grad():
             val_clean = models['swinir'](val_lq)   
-            val_cond = pure_cldm.prepare_condition(val_clean, val_prompt)
+            val_cond = pure_cldm.prepare_condition(val_clean, val_init_prompt)
             
             M=1
             pure_noise = torch.randn((1, 4, 64, 64), generator=gen, device=device, dtype=torch.float32)
@@ -367,71 +410,73 @@ def main(args):
                 vis_args = cfg.vis_args,
                 val_gt=val_gt,
                 img_id = lq_id,
-                caption_anns=caption_anns
+                caption_anns=caption_anns,
+                init_prompt=val_init_prompt
             )
             
             
-            # log val prompts
-            val_prompt = val_prompt[0]
-            lines = []
+            # # log val prompts
+            # val_init_prompt = val_init_prompt[0]
+            # lines = []
             
-            if cfg.prompter_args.use_gt_prompt:
-                lines.append(f"** using GT prompt w/ {cfg.prompter_args.prompt_style}style **\n")
-                lines.append(f'GT PROMPT: {val_gt_text}')
-            elif cfg.prompter_args.use_ts_prompt:
-                lines.append(f"** using TS prompt w/ {cfg.prompter_args.prompt_style}style **\n")
-            elif cfg.prompter_args.use_edit_prompt:
-                lines.append(f"** using Editting prompt w/ {cfg.prompter_args.prompt_style}style **\n")
-            elif cfg.prompter_args.use_vlm_prompt:
-                lines.append(f"** using VLM prompt w/ {cfg.prompter_args.prompt_style}style **\n")
-                lines.append(f'VLM inference step: {cfg.vlm_args.inf_vlm_step}/{cfg.exp_args.inf_sample_step}')
-                lines.append(f'VLM input image: {cfg.vlm_args.vlm_input_img}')
-                lines.append(f'VLM input prompt: \n')
-                width = 80
-                for i in range(0, len(val_vlm_result['vlm_input_prompt']), width):
-                    lines.append(val_vlm_result['vlm_input_prompt'][i:i+width] + "\n")
-                lines.append("\n")
-            elif cfg.prompter_args.use_null_prompt:
-                lines.append(f"** using Null prompt w/ {cfg.prompter_args.prompt_style}style **\n")
+            # if cfg.prompter_args.use_gt_prompt:
+            #     lines.append(f"** using GT prompt w/ {cfg.prompter_args.prompt_style}style **\n")
+            #     lines.append(f'GT PROMPT: {val_gt_text}')
+            # elif cfg.prompter_args.use_ts_prompt:
+            #     lines.append(f"** using TS prompt w/ {cfg.prompter_args.prompt_style}style **\n")
+            # elif cfg.prompter_args.use_edit_prompt:
+            #     lines.append(f"** using Editting prompt w/ {cfg.prompter_args.prompt_style}style **\n")
+            # elif cfg.prompter_args.use_vlm_prompt:
+            #     lines.append(f"** using VLM prompt w/ {cfg.prompter_args.prompt_style}style **\n")
+            #     lines.append(f'VLM inference step: {cfg.vlm_args.inf_vlm_step}/{cfg.exp_args.inf_sample_step}')
+            #     lines.append(f'VLM input image: {cfg.vlm_args.vlm_input_img}')
+            #     lines.append(f'VLM input prompt: \n')
+            #     width = 80
+            #     for i in range(0, len(val_vlm_result['vlm_input_prompt']), width):
+            #         lines.append(val_vlm_result['vlm_input_prompt'][i:i+width] + "\n")
+            #     lines.append("\n")
+            # elif cfg.prompter_args.use_null_prompt:
+            #     lines.append(f"** using Null prompt w/ {cfg.prompter_args.prompt_style}style **\n")
                 
-            # Format prompt
-            lines.append("initial input prompt:\n")
-            width = 80
-            for i in range(0, len(val_prompt), width):
-                lines.append(val_prompt[i:i+width] + "\n")
-            lines.append("\n")
+            # # Format prompt
+            # lines.append("initial input prompt:\n")
+            # width = 80
+            # for i in range(0, len(val_init_prompt), width):
+            #     lines.append(val_init_prompt[i:i+width] + "\n")
+            # lines.append("\n")
             
-            # Add prediction results
-            for inf_step, ts_result in enumerate(val_ts_result):
-                timestep = ts_result['timestep']
-                pred_texts = ts_result['pred_texts']
-                ts_pred_text = ts_result['ts_pred_text']
+            # # Add prediction results
+            # for inf_step, ts_result in enumerate(val_ts_result):
+            #     timestep = ts_result['timestep']
+            #     pred_texts = ts_result['pred_texts']
+            #     ts_pred_text = ts_result['ts_pred_text']
                 
-                if cfg.prompter_args.use_gt_prompt:
-                    lines.append(f"timestep: {timestep:<4}  /  gt_text: {pred_texts}\n")
-                elif cfg.prompter_args.use_ts_prompt:
-                    lines.append(f"timestep: {timestep:<4}  /  ts_pred_text: {pred_texts}\n")
-                elif cfg.prompter_args.use_edit_prompt:
-                    lines.append(f"timestep: {timestep:<4}  /  edit_text: {pred_texts}\n")
-                elif cfg.prompter_args.use_vlm_prompt:
-                    if inf_step < cfg.vlm_args.inf_vlm_step:
-                        lines.append(f"timestep: {timestep:<4}  /  vlm_pred_text: {pred_texts}  /  ts_pred_text: {ts_pred_text}\n")
-                    else:
-                        lines.append(f"timestep: {timestep:<4}  /  ts_pred_text: {pred_texts}\n")
+            #     if cfg.prompter_args.use_gt_prompt:
+            #         lines.append(f"timestep: {timestep:<4}  /  gt_text: {pred_texts}\n")
+            #     elif cfg.prompter_args.use_ts_prompt:
+            #         lines.append(f"timestep: {timestep:<4}  /  ts_pred_text: {pred_texts}\n")
+            #     elif cfg.prompter_args.use_edit_prompt:
+            #         lines.append(f"timestep: {timestep:<4}  /  edit_text: {pred_texts}\n")
+            #     elif cfg.prompter_args.use_vlm_prompt:
+            #         if inf_step < cfg.vlm_args.inf_vlm_step:
+            #             lines.append(f"timestep: {timestep:<4}  /  vlm_pred_text: {pred_texts}  /  ts_pred_text: {ts_pred_text}\n")
+            #         else:
+            #             lines.append(f"timestep: {timestep:<4}  /  ts_pred_text: {pred_texts}\n")
                 
             
-            # save prompt as txt
-            if cfg.exp_args.save_result_prompt:
-                txt_save_path = f'{cfg.exp_args.save_val_img_dir}/txt'
-                os.makedirs(txt_save_path, exist_ok=True)
-                with open(f'{txt_save_path}/{gt_id}.txt', "w") as file:
-                    for line in lines:
-                        file.write(line)
+            # # save prompt as txt
+            # if cfg.exp_args.save_result_prompt:
+            #     txt_save_path = f'{cfg.exp_args.save_val_img_dir}/txt'
+            #     os.makedirs(txt_save_path, exist_ok=True)
+            #     with open(f'{txt_save_path}/{gt_id}.txt', "w") as file:
+            #         for line in lines:
+            #             file.write(line)
 
             
             # Now convert the list of strings to image
-            img_of_pred_text = text_to_image(lines)
+            # img_of_pred_text = text_to_image(lines)
             restored_img = torch.clamp((pure_cldm.vae_decode(val_z) + 1) / 2, min=0, max=1)   # 1 3 512 512
+            
             
             end.record()
             torch.cuda.synchronize()
@@ -450,22 +495,122 @@ def main(args):
             print('-'*30)
             
             
-            
-            # save sampled image and pred text result 
-            if cfg.log_args.log_tool is None:
-                img_save_path = f'{cfg.exp_args.save_val_img_dir}/{exp_name}'
-                os.makedirs(img_save_path, exist_ok=True)
-                restored_img_pil = TF.to_pil_image(restored_img.squeeze().cpu())
-                restored_img_pil.save(f'{img_save_path}/{gt_id}.png')
-                img_of_pred_text.save(f'{img_save_path}/text_{gt_id}.png')
+
+            # Save only the restored image
+            res_save_path = f'{cfg.exp_args.save_output_dir}/{cfg.dataset.val_dataset_name}/{exp_name}/final_restored_img'
+            os.makedirs(res_save_path, exist_ok=True)
+            save_image(restored_img, f'{res_save_path}/{lq_id}.png')
             
             
-            # save sampled images only
-            if cfg.exp_args.save_result_img:
-                img_save_path = f'{cfg.exp_args.save_val_img_dir}/{exp_name}'
-                os.makedirs(img_save_path, exist_ok=True)
-                restored_img_pil = TF.to_pil_image(restored_img.squeeze().cpu())
-                restored_img_pil.save(f'{img_save_path}/{gt_id}.png')
+            
+            # prepare visualization
+            val_save_path = f'{cfg.exp_args.save_output_dir}/{cfg.dataset.val_dataset_name}/{exp_name}/final_result'
+            os.makedirs(val_save_path, exist_ok=True)
+            
+            # # lq 
+            # val_lq_img = val_lq
+            # val_lq_img = (val_lq_img + 1.0) / 2.0
+            # gt 
+            val_gt_img = val_gt
+            val_gt_img = (val_gt_img + 1.0) / 2.0
+            # restored
+            val_res_img = restored_img.squeeze(dim=0).permute(1,2,0).cpu().detach().numpy()*255.0
+            val_res_img = val_res_img.astype(np.uint8)
+
+            # preprocess
+            img_lq = val_lq.detach().permute(0,2,3,1).cpu().numpy() # b h w c
+            img_gt = val_gt.detach().permute(0,2,3,1).cpu().numpy()
+
+            vis_lq = img_lq[0] # h w c 
+            # vis_lq = (vis_lq + 1.0)/2.0 * 255.0
+            vis_lq = vis_lq * 255.0
+            vis_lq = vis_lq.astype(np.uint8)
+            vis_lq = vis_lq.copy()
+            
+
+            vis_gt = img_gt[0] # h w c
+            vis_gt = (vis_gt + 1.0)/2.0 * 255.0
+            vis_gt = vis_gt.astype(np.uint8)
+            vis_gt2 = vis_gt.copy()
+            
+            
+            if cfg.ocr_args.vis_ocr:    
+                # prepare ocr visualization
+                val_ocr_save_path = f'{cfg.exp_args.save_output_dir}/{cfg.dataset.val_dataset_name}/{exp_name}/final_ocr_result'
+                os.makedirs(val_ocr_save_path, exist_ok=True)
+                
+                
+                print('== logging val ocr results ===')
+                print(f'- Evaluating {cfg.dataset.val_dataset_name} - {lq_id}')
+                
+                
+                val_ocr_result = val_ts_result
+                
+                
+                # ------------------ overlay gt ocr ------------------
+                vis_gt = vis_gt.copy()
+                gt_polys = val_gt_poly           # b 16 2
+                gt_texts = val_gt_text
+                for vis_img_idx in range(len(gt_polys)):
+                    gt_poly = gt_polys[vis_img_idx] * 512.0   # 16 2       
+                    gt_poly = gt_poly.astype(np.int32)
+                    gt_txt = gt_texts[vis_img_idx]
+                    cv2.polylines(vis_gt, [gt_poly], isClosed=True, color=(0,255,0), thickness=2)
+                    cv2.putText(vis_gt, gt_txt, (gt_poly[0][0], gt_poly[0][1]-10), cv2.FONT_HERSHEY_SIMPLEX, 0.5, (0,255,0), 1)
+                # ------------------ overlay gt ocr ------------------
+                
+                
+                vis_result = cv2.hconcat([vis_gt, vis_lq])
+                # visualize ocr results per denoising timestep
+                for ocr_res in val_ocr_result:
+                    timeiter, ocr_res = next(iter(ocr_res.items()))
+                    timeiter_int = int(timeiter.split('_')[-1])
+                    
+                    # ------------------ overlay pred ocr ------------------
+                    vis_pred = vis_lq.copy()
+                    vis_polys = ocr_res.polygons.view(-1,16,2)  # b 16 2
+                    vis_recs = ocr_res.recs                     # b 25
+                    for vis_img_idx in range(len(vis_polys)):
+                        pred_poly = vis_polys[vis_img_idx]   # 16 2
+                        pred_poly = np.array(pred_poly.detach().cpu()).astype(np.int32)         
+                        pred_rec = vis_recs[vis_img_idx]     # 25
+                        pred_txt = decode(pred_rec.tolist())
+                        cv2.polylines(vis_pred, [pred_poly], isClosed=True, color=(0,255,0), thickness=2)
+                        cv2.putText(vis_pred, pred_txt, (pred_poly[0][0], pred_poly[0][1]-10), cv2.FONT_HERSHEY_SIMPLEX, 0.5, (0,255,0), 1)
+                    h, w, _ = vis_pred.shape
+                    cv2.putText(vis_pred, str(timeiter_int), (w-50, 30), cv2.FONT_HERSHEY_SIMPLEX, 1, (255,0,0), 2)
+                    # ------------------ overlay pred ocr ------------------
+                    
+                    vis_result = cv2.hconcat([vis_result, vis_pred])
+                cv2.imwrite(f'{val_ocr_save_path}/{lq_id}.jpg', vis_result[:,:,::-1])
+                
+                # save w/ restored results
+                vis_result = cv2.hconcat([vis_lq, val_res_img, vis_gt2, vis_pred, vis_gt])
+                cv2.imwrite(f'{val_save_path}/{lq_id}.jpg', vis_result[:,:,::-1])
+            
+            else:
+                ## -------------------- visualize only restored results -------------------- 
+                vis_result = cv2.hconcat([vis_lq, val_res_img, vis_gt2])
+                cv2.imwrite(f'{val_save_path}/{lq_id}.jpg', vis_result[:,:,::-1])
+            
+
+                
+            
+            # # save sampled image and pred text result 
+            # if cfg.log_args.log_tool is None:
+            #     img_save_path = f'{cfg.exp_args.save_val_img_dir}/{exp_name}'
+            #     os.makedirs(img_save_path, exist_ok=True)
+            #     restored_img_pil = TF.to_pil_image(restored_img.squeeze().cpu())
+            #     restored_img_pil.save(f'{img_save_path}/{gt_id}.png')
+            #     img_of_pred_text.save(f'{img_save_path}/text_{gt_id}.png')
+            
+            
+            # # save sampled images only
+            # if cfg.exp_args.save_result_img:
+            #     img_save_path = f'{cfg.exp_args.save_val_img_dir}/{exp_name}'
+            #     os.makedirs(img_save_path, exist_ok=True)
+            #     restored_img_pil = TF.to_pil_image(restored_img.squeeze().cpu())
+            #     restored_img_pil.save(f'{img_save_path}/{gt_id}.png')
 
             
             # log total psnr, ssim, lpips for val
@@ -513,7 +658,7 @@ def main(args):
                             f'sampling_val_FINAL_VIS/{gt_id}_val_lq': wandb.Image(val_lq, caption=f'lq_img'),
                             f'sampling_val_FINAL_VIS/{gt_id}_val_cleaned': wandb.Image(val_clean, caption=f'cleaned_img'),
                             f'sampling_val_FINAL_VIS/{gt_id}_val_sampled': wandb.Image(torch.clamp((pure_cldm.vae_decode(val_z) + 1) / 2, 0, 1), caption=f'sampled_img'),
-                            f'sampling_val_FINAL_VIS/{gt_id}_val_prompts': wandb.Image(img_of_pred_text, caption='prompts used for sampling'),
+                            f'sampling_val_FINAL_VIS/{gt_id}_val_init_prompts': wandb.Image(img_of_pred_text, caption='prompts used for sampling'),
                         })
                 wandb.log({f'sampling_val_FINAL_VIS/{gt_id}_val_all': wandb.Image(torch.concat([val_lq, val_clean, torch.clamp((pure_cldm.vae_decode(val_z) + 1) / 2, 0, 1), val_gt], dim=2), caption='lq_clean_sample,gt')})
 

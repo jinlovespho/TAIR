@@ -57,5 +57,5 @@ model_ts*.txt
 _darcs
 
 # pho
-/vlm_tmp
 vis/
+result_val/

@@ -308,6 +308,7 @@ class SpacedSampler(Sampler):
         vis_args=None,
         val_gt=None,
         img_id=None,
+        init_prompt=None,
         **kwargs
     ) -> torch.Tensor:
 
@@ -325,11 +326,31 @@ class SpacedSampler(Sampler):
         assert ts_model is not None, "Text-spotting model must be provided for validation sampling."
         
         
+
+
+
+        # save prompt
+        if cfg.exp_args.save_result_prompt:
+            # set save path for val
+            txt_save_path = f"{cfg.exp_args.save_output_dir}/{cfg.dataset.val_dataset_name}/{cfg.exp_name}/final_pred_txt"
+            os.makedirs(txt_save_path, exist_ok=True)
+            txt_file = f"{txt_save_path}/{img_id}.txt"
+            # save txt file content
+            with open(txt_file, "w") as f:
+                f.write(f"{img_id}\n")
+                f.write(f'[text_cond_prompt]: {cfg.prompter_args.text_cond_prompt}\n')
+                if cfg.prompter_args.text_cond_prompt == 'pred_vlm':
+                    f.write(f'[vlm captioner]: {cfg.vlm_captioner}\n')
+                f.write(f'[text cond prompt style]: {cfg.prompter_args.prompt_style}\n')
+                f.write(f'[init prompt]: {init_prompt}\n\n')
+    
+        
+        
         img_inf_time = []
         ts_inf_time = []
         
         
-        ts_results=[]
+        val_ocr_result=[]
         vlm_results={}
         for i, current_timestep in enumerate(iterator):
             model_t = torch.full((bs,), current_timestep, device=device, dtype=torch.long)
@@ -499,19 +520,43 @@ class SpacedSampler(Sampler):
             torch.cuda.synchronize()
             ts_inf_time.append(start2.elapsed_time(end2))  # ms
             
+
+
+            
+            # save ocr results for ocr visualization
+            if cfg.ocr_args.vis_ocr:
+                # visualize all timesteps
+                if -1 in cfg.ocr_args.vis_timestep:
+                    val_ocr_result.append({f'timeiter_{i}': results_per_img})
+                # visualize selected timesteps
+                elif i in cfg.ocr_args.vis_timestep:
+                    val_ocr_result.append({f'timeiter_{i}': results_per_img})
+            
             
 
+
             ts_pred_text=[]
-            pred_polys=[]
-            
+            # pred_polys=[]
             for j in range(len(results_per_img.polygons)):
                 val_ctrl_pnt= results_per_img.polygons[j].view(16,2).cpu().detach().numpy().astype(np.int32)    # 32 -> 16 2
                 val_rec = results_per_img.recs[j]
                 val_pred_text = decode(val_rec)
                 
-                pred_polys.append(val_ctrl_pnt)
+                # pred_polys.append(val_ctrl_pnt)
                 ts_pred_text.append(val_pred_text)
             
+            
+            # print and save prompt
+            if cfg.exp_args.save_result_prompt:
+                if cfg.prompter_args.text_cond_prompt == 'pred_tsm':
+                    print(f"iter: {i:02d} | timestep: {current_timestep} | text prompt: {ts_pred_text}")
+                    with open(txt_file, "a") as f:
+                        f.write(f"iter: {i:02d}   |   timestep: {current_timestep}   |   text prompt: {ts_pred_text}\n")
+                else:
+                    print(f"iter: {i:02d} | timestep: {current_timestep} | text prompt: {init_prompt}")
+                    with open(txt_file, "a") as f:
+                        f.write(f"iter: {i:02d}   |   timestep: {current_timestep}   |   text prompt: {init_prompt}\n")
+                        
             
             # ============================ Process with VLM ============================
             if cfg.prompter_args.use_vlm_prompt and i < cfg.vlm_args.inf_vlm_step:
@@ -593,47 +638,80 @@ class SpacedSampler(Sampler):
                 
             # ============================ Process with VLM ============================
             
-            # select prompt
-            if cfg.prompter_args.use_gt_prompt:
-                pred_texts = val_gt_text 
-            elif cfg.prompter_args.use_ts_prompt:
-                pred_texts = ts_pred_text 
-            elif cfg.prompter_args.use_edit_prompt:
-                pred_texts = [cfg.prompter_args.editting_text]
-            elif cfg.prompter_args.use_vlm_prompt and i < cfg.vlm_args.inf_vlm_step:
-                pred_texts = [vlm_pred_text]
-            elif cfg.prompter_args.use_null_prompt:
-                pred_texts = ['']
-            else:
-                pred_texts = ['']
+            # gt prompt 
+            if cfg.prompter_args.text_cond_prompt == 'gt':
+                texts = [f'"{t}"' for t in val_gt_text]
+                if cfg.prompter_args.prompt_style == 'CAPTION':
+                    # val_init_prompt = [f'The image features the texts {", ".join(texts)} that appear clearly on signs, boards, buildings, or other objects.']
+                    pred_prompt = f"A realistic scene where the texts {', '.join(texts) } appear clearly on signs, boards, buildings, or other objects."
+                elif cfg.prompter_args.prompt_style == 'TAG':
+                    pred_prompt = [f"{', '.join(texts)}"]
+                    
+                    
+            # text spotting module prompt
+            elif cfg.prompter_args.text_cond_prompt == 'pred_tsm':
+                texts = [f'"{t}"' for t in ts_pred_text]
+                if cfg.prompter_args.prompt_style == 'CAPTION':
+                    # pred_prompt = [f'The image features the texts {", ".join(texts)} that appear clearly on signs, boards, buildings, or other objects.']
+                    pred_prompt = f"A realistic scene where the texts {', '.join(texts) } appear clearly on signs, boards, buildings, or other objects."
+                    if len(pred_prompt) == 0:
+                        pred_prompt=[""]
+                elif cfg.prompter_args.prompt_style == 'TAG':
+                    pred_prompt = [f"{', '.join(texts)}"]
+                
+                
+            # vlm prompt 
+            elif cfg.prompter_args.text_cond_prompt == 'pred_vlm':
+                pred_prompt = [val_vlm_cap]
+                
+                
+            # null prompt 
+            elif cfg.prompter_args.text_cond_prompt == 'null':
+                pred_prompt = ['']
+                
+                
+            # # select prompt
+            # if cfg.prompter_args.use_gt_prompt:
+            #     pred_texts = val_gt_text 
+            # elif cfg.prompter_args.use_ts_prompt:
+            #     pred_texts = ts_pred_text 
+            # elif cfg.prompter_args.use_edit_prompt:
+            #     pred_texts = [cfg.prompter_args.editting_text]
+            # elif cfg.prompter_args.use_vlm_prompt and i < cfg.vlm_args.inf_vlm_step:
+            #     pred_texts = [vlm_pred_text]
+            # elif cfg.prompter_args.use_null_prompt:
+            #     pred_texts = ['']
+            # else:
+            #     pred_texts = ['']
 
             
-            # select prompting style 
-            pred_txt = [f'"{txt}"' for txt in pred_texts] 
-            # pred_txt = [f'{txt}' for txt in pred_texts] 
-            if cfg.prompter_args.prompt_style == 'CAPTION':
-                pred_prompt = f"A realistic scene where the texts {', '.join(pred_txt) } appear clearly on signs, boards, buildings, or other objects."
-                # pred_prompt = f"A realistic scene where the texts {' '.join(pred_txt) } appear clearly on signs, boards, buildings, or other objects."
-            elif cfg.prompter_args.prompt_style == 'TAG':
-                pred_prompt = f"{', '.join(pred_txt)}"
+            # # select prompting style 
+            # pred_txt = [f'"{txt}"' for txt in pred_texts] 
+            # # pred_txt = [f'{txt}' for txt in pred_texts] 
+            # if cfg.prompter_args.prompt_style == 'CAPTION':
+            #     pred_prompt = f"A realistic scene where the texts {', '.join(pred_txt) } appear clearly on signs, boards, buildings, or other objects."
+            #     # pred_prompt = f"A realistic scene where the texts {' '.join(pred_txt) } appear clearly on signs, boards, buildings, or other objects."
+            # elif cfg.prompter_args.prompt_style == 'TAG':
+            #     pred_prompt = f"{', '.join(pred_txt)}"
             
-            # use pre computed vlm prompts 
-            if cfg.prompter_args.use_llava_prompt or cfg.prompter_args.use_qwen_prompt:
-                pred_prompt = kwargs['caption_anns'][img_id]['vlm_output']
+            # # use pre computed vlm prompts 
+            # if cfg.prompter_args.use_llava_prompt or cfg.prompter_args.use_qwen_prompt:
+            #     pred_prompt = kwargs['caption_anns'][img_id]['vlm_output']
 
 
             # override text condition with predicted prompt
             cond['c_txt'] = pure_cldm.clip.encode(pred_prompt)  # b 77 1024
 
-            ts_results.append(
-                dict(
-                    timestep = current_timestep,
-                    ts_pred_text = ts_pred_text,
-                    pred_texts = pred_texts,
-                    pred_prompt = pred_prompt,
-                    pred_polys = pred_polys
-                )
-            )
+            # val_ocr_result.append(
+            #     dict(
+            #         timestep = current_timestep,
+            #         ts_pred_text = ts_pred_text,
+            #         pred_texts = texts,
+            #         pred_prompt = pred_prompt,
+            #         pred_polys = pred_polys
+            #     )
+            # )
+
         
 
         inf_time_img_avg = sum(img_inf_time) / len(img_inf_time) 
@@ -642,5 +720,5 @@ class SpacedSampler(Sampler):
         inf_time_modules['img_restoration_module'].append(inf_time_img_avg)
         inf_time_modules['text_spotting_module'].append(inf_time_ts_avg)
 
-        return x, ts_results, vlm_results
+        return x, val_ocr_result, vlm_results
     
