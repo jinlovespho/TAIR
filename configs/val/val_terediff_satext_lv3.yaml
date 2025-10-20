@@ -96,9 +96,9 @@ model:
 
 dataset:
   val_dataset_name: SATextLv3
-  gt_img_path: /data/text_restoration/100K/test
-  lq_img_path: /data/text_restoration/SAMText_test_degradation/lv3
-  gt_ann_path: /data/text_restoration/100K/test/dataset.json
+  gt_img_path: /mnt/dataset1/text_restoration/100K/test
+  lq_img_path: /mnt/dataset1/text_restoration/SAMText_test_degradation/lv3
+  gt_ann_path: /mnt/dataset1/text_restoration/100K/test/dataset.json
 
 train:
   sd_path: ./weights/sd2.1-base-zsnr-laionaes5.ckpt       
@@ -113,8 +113,8 @@ exp_args:
   mode: VAL
   model_name: terediff_stage3
   testr_ckpt_dir: 
-  # resume_ckpt_dir: model_ckpts/terediff_stage3.pt  # to use our ckpt set it to /PATH/TO/terediff_stage3.pt
-  resume_ckpt_dir: model_ckpts/jihye/stage1/0056000_real.pt
+  resume_ckpt_dir: model_ckpts/terediff_stage3.pt  # to use our ckpt set it to /PATH/TO/terediff_stage3.pt
+  # resume_ckpt_dir: model_ckpts/jihye/stage1/0056000_real.pt
   inf_sample_step: 50
   save_result_img: False
   save_result_prompt: False
@@ -146,16 +146,17 @@ vlm_args:
 log_args:
   log_tool: wandba
   wandb_key: e32eed0c2509bf898b850b0065ab62345005fb73
-  wandb_proj_name: TAIR_EXTENSION
+  # wandb_proj_name: TAIR_EXTENSION
+  wandb_proj_name: cvpr26_tair_extension_terediff
   user: pho
-  server: 18
-  gpu: 6
+  server: 20
+  gpu: 1
 
 
 vis_args:
-  vis_attn_map: True
-  attn_map_save_dir: ./vis/CLAIRE/camap/satext_lv3/TMP
-  # attn_map_save_dir: ./vis/camap/satext_lv3/terediff_stage1_gtprompt_v3
+  vis_attn_map: False
+  # attn_map_save_dir: ./vis/CLAIRE/camap/satext_lv3/TMP
+  attn_map_save_dir: ./vis/camap/satext_lv3/terediff_stage1_gtprompt_v3
   # attn_map_save_dir: ./vis/camap/satext_lv3/terediff_stage3_gtprompt_v2
   # vis_diff_timesteps: [999, 917, 836, 754, 673, 591, 510, 428, 347, 265, 183, 102, 20]
   vis_diff_timesteps: [999, 754, 510, 265, 20]

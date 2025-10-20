@@ -371,8 +371,6 @@ def main(args):
             )
             
             
-            
-
             # log val prompts
             val_prompt = val_prompt[0]
             lines = []

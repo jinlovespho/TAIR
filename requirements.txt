@@ -39,3 +39,8 @@ gdown
 
 # cuda monitoring
 nvitop
+
+fvcore==0.1.5.post20221221
+pycocotools==2.0.10
+cloudpickle==3.1.1
+openai-clip==1.0.1

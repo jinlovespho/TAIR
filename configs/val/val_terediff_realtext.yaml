@@ -96,10 +96,9 @@ model:
 
 dataset:
   val_dataset_name: RealText
-  gt_img_path: /data/text_restoration/real_benchmark_full/HQ
-  lq_img_path: /data/text_restoration/real_benchmark_full/LQ
-  gt_ann_path: /data/text_restoration/real_benchmark_full/real_benchmark_dataset.json
-
+  gt_img_path: /mnt/dataset1/text_restoration/tair_published/real_text/HQ
+  lq_img_path: /mnt/dataset1/text_restoration/tair_published/real_text/LQ
+  gt_ann_path: /mnt/dataset1/text_restoration/tair_published/real_text/realtext_ann.json
 
 
 train:
@@ -128,14 +127,14 @@ exp_args:
   # save_val_img_dir: /home/cvlab08/projects/data/jinlovespho/iclr26/tair_rebuttal/no_prompt_training/terediff_stage3/realtext
   # save_val_img_dir: /media/dataset1/jinlovespho/iclr26/DiT4SR/results/realtext/tair_stage3_tsprompt
   # save_val_img_dir: /media/dataset1/jinlovespho/iclr26/DiT4SR/results/realtext/tair_stage1_llavaprompt
-  save_val_img_dir:
+  save_val_img_dir: ./result_val/realtext/terediff_gtprompt
 
 
 
 prompter_args:
-  prompt_style: TAG   # choose from [CAPTION, TAG] for prompting styles
-  use_gt_prompt: False
-  use_ts_prompt: True
+  prompt_style: CAPTION   # choose from [CAPTION, TAG] for prompting styles
+  use_gt_prompt: True
+  use_ts_prompt: False
   use_edit_prompt: False
   editting_text: 
   use_vlm_prompt: False
@@ -157,10 +156,11 @@ vlm_args:
 log_args:
   log_tool: wandba
   wandb_key: e32eed0c2509bf898b850b0065ab62345005fb73
-  wandb_proj_name: TAIR_EXTENSION
-  user: pho_rebuttal
-  server: 18
-  gpu: 6
+  # wandb_proj_name: TAIR_EXTENSION
+  wandb_proj_name: cvpr26_tair_extension_terediff
+  user: pho
+  server: 20
+  gpu: 1
 
 vis_args:
   vis_attn_map: False

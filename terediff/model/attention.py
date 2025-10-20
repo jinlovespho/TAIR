@@ -153,12 +153,12 @@ class MemoryEfficientCrossAttention(nn.Module):
             (q, k, v),
         )
 
-        # MANUALLY SET - compute cross attention map between img and text
-        if img_text_cross_attn:
-            # compute attention map explicitly
-            attn_scores = torch.matmul(q, k.transpose(-2, -1)) / (head_dim ** 0.5)  # head, n_img, n_txt
-            self.ca_map = attn_scores.mean(dim=0).detach().cpu()   # n_img, n_txt
-            # attn_probs = torch.softmax(attn_scores, dim=-1)  # This is the attention map
+        # # MANUALLY SET - compute cross attention map between img and text
+        # if img_text_cross_attn:
+        #     # compute attention map explicitly
+        #     attn_scores = torch.matmul(q, k.transpose(-2, -1)) / (head_dim ** 0.5)  # head, n_img, n_txt
+        #     self.ca_map = attn_scores.mean(dim=0).detach().cpu()   # n_img, n_txt
+        #     # attn_probs = torch.softmax(attn_scores, dim=-1)  # This is the attention map
 
 
         # actually compute the attention, what we cannot get enough of
