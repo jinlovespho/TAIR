@@ -14,6 +14,7 @@ from accelerate.utils import DistributedDataParallelKwargs
 
 import torch
 import torch.nn as nn
+import torch.nn.functional as F 
 import torchvision.transforms as T
 import torchvision.transforms.functional as TF
 from torchvision.utils import save_image 
@@ -27,7 +28,7 @@ import initialize
 
 
 def main(args):
-
+    
 
     # set accelerator, seed, device, config
     kwargs = DistributedDataParallelKwargs(find_unused_parameters=True)
@@ -38,12 +39,17 @@ def main(args):
     cfg = OmegaConf.load(args.config)
     
     
+    # safety check 
+    val_data_name = cfg.dataset.val_dataset_name
+    assert val_data_name in ['realtext', 'satext_lv3', 'satext_lv2', 'satext_lv1']
+    
+    
     # load logging tools and ckpt directory
     if accelerator.is_main_process:
         _, _, exp_name, _ = initialize.load_experiment_settings(accelerator, cfg)
         
     
-    exp_name = 'terediff'
+    
     if cfg.prompter_args.text_cond_prompt == 'pred_vlm':
         
         if cfg.dataset.val_dataset_name == 'realtext':
@@ -55,11 +61,8 @@ def main(args):
         elif cfg.dataset.val_dataset_name == 'satext_lv1':
             vlm_captioner = cfg.data.val.satext_lv1.vlm_captioner
         cfg.vlm_captioner = vlm_captioner
-        
-        exp_name = f'{exp_name}_{cfg.data.val.start_point}startpoint_{cfg.prompter_args.text_cond_prompt}prompt_{vlm_captioner}'
-    
-    else:
-        exp_name = f'{exp_name}_{cfg.prompter_args.text_cond_prompt}prompt'
+        exp_name = f'{exp_name}__{vlm_captioner}'
+    exp_name=f'{exp_name}__{cfg.exp_args.msg}'
     cfg.exp_name = exp_name
     
     
@@ -130,25 +133,7 @@ def main(args):
                 
                 # process box
                 box_xyxy = ann['bbox']
-                x1,y1,x2,y2 = box_xyxy
-                box_xywh = [ x1, y1, x2-x1, y2-y1 ]
-                box_xyxy_scaled = list(map(lambda x: x/model_H, box_xyxy))  # scale box coord to [0,1]
-                x1,y1,x2,y2 = box_xyxy_scaled 
-                box_cxcywh = [(x1+x2)/2, (y1+y2)/2, x2-x1, y2-y1]   # xyxy -> cxcywh
-                # # select box format
-                # if cfg.dataset.data_args['bbox_format'] == 'xywh_unscaled':
-                #     processed_box = box_xywh
-                #     processed_box = list(map(lambda x: int(x), processed_box))
-                # elif cfg.dataset.data_args['bbox_format'] == 'xyxy_scaled':
-                #     processed_box = box_xyxy_scaled
-                #     processed_box = list(map(lambda x: round(x,4), processed_box))
-                # elif cfg.dataset.data_args['bbox_format'] == 'cxcywh_scaled':
-                #     processed_box = box_cxcywh
-                #     processed_box = list(map(lambda x: round(x,4), processed_box))
-                processed_box = box_cxcywh
-                processed_box = list(map(lambda x: round(x,4), processed_box))
-                boxes.append(processed_box)
-                
+                boxes.append(box_xyxy)
                 # process polygon
                 poly = np.array(ann['polygon']).astype(np.int32)    # 16 2
                 # scale poly
@@ -216,16 +201,53 @@ def main(args):
     metric_maniqa = pyiqa.create_metric('maniqa', device=device)
     metric_clipiqa = pyiqa.create_metric('clipiqa', device=device)
 
-
-    tot_val_psnr=[]
-    tot_val_ssim=[]
-    tot_val_lpips=[]
-    tot_val_dists=[]
-    tot_val_niqe=[]
-    tot_val_musiq=[]
-    tot_val_maniqa=[]
-    tot_val_clipiqa=[]
+    # -------------------------------------------------------------------------
+    # Initialize metric for full-image and cropped-image evaluation
+    # -------------------------------------------------------------------------
     
+    metrics={}
+    
+    # ===== Full image metrics =====
+    metrics[f'{val_data_name}_full_psnr'] = []
+    metrics[f'{val_data_name}_full_ssim'] = []
+    metrics[f'{val_data_name}_full_lpips'] = []
+    metrics[f'{val_data_name}_full_dists'] = []
+    metrics[f'{val_data_name}_full_niqe'] = []
+    metrics[f'{val_data_name}_full_musiq'] = []
+    metrics[f'{val_data_name}_full_maniqa'] = []
+    metrics[f'{val_data_name}_full_clipiqa'] = []
+
+    # Min–max normalized (full)
+    metrics[f'{val_data_name}_full_norm_psnr'] = []
+    metrics[f'{val_data_name}_full_norm_ssim'] = []
+    metrics[f'{val_data_name}_full_norm_lpips'] = []
+    metrics[f'{val_data_name}_full_norm_dists'] = []
+    metrics[f'{val_data_name}_full_norm_niqe'] = []
+    metrics[f'{val_data_name}_full_norm_musiq'] = []
+    metrics[f'{val_data_name}_full_norm_maniqa'] = []
+    metrics[f'{val_data_name}_full_norm_clipiqa'] = []
+
+
+    # ===== Cropped region metrics =====
+    metrics[f'{val_data_name}_crop_psnr'] = []
+    metrics[f'{val_data_name}_crop_ssim'] = []
+    metrics[f'{val_data_name}_crop_lpips'] = []
+    metrics[f'{val_data_name}_crop_dists'] = []
+    metrics[f'{val_data_name}_crop_niqe'] = []
+    metrics[f'{val_data_name}_crop_musiq'] = []
+    metrics[f'{val_data_name}_crop_maniqa'] = []
+    metrics[f'{val_data_name}_crop_clipiqa'] = []
+
+    # Min–max normalized (crop)
+    metrics[f'{val_data_name}_crop_norm_psnr'] = []
+    metrics[f'{val_data_name}_crop_norm_ssim'] = []
+    metrics[f'{val_data_name}_crop_norm_lpips'] = []
+    metrics[f'{val_data_name}_crop_norm_dists'] = []
+    metrics[f'{val_data_name}_crop_norm_niqe'] = []
+    metrics[f'{val_data_name}_crop_norm_musiq'] = []
+    metrics[f'{val_data_name}_crop_norm_maniqa'] = []
+    metrics[f'{val_data_name}_crop_norm_clipiqa'] = []
+
 
     # set seed for identical generation for validation sampling noise
     gen.manual_seed(25)
@@ -314,9 +336,19 @@ def main(args):
 
     for val_batch_idx, (gt_img_path, lq_img_path) in enumerate(tqdm(zip(gt_imgs_path, lq_imgs_path), desc='val', total=len(gt_imgs_path))):
         
+        
         gt_id = gt_img_path.split('/')[-1].split('.')[0]
         lq_id = lq_img_path.split('/')[-1].split('.')[0]
         assert gt_id == lq_id, f"gt_img_path: {gt_img_path}, lq_img_path: {lq_img_path} do not match"
+        
+        # eval only a subset of val img ids
+        if (lq_id not in cfg.dataset.val_img_id) and (len(cfg.dataset.val_img_id) != 0):
+            continue 
+        
+        # print exp ifo
+        print('-------------------------------------------------')
+        print(f' {val_data_name} - {lq_id} - using {cfg.prompter_args.text_cond_prompt}prompt') 
+        
         
         gt_img = Image.open(gt_img_path)     # size: 512
         lq_img = Image.open(lq_img_path)     # size: 128
@@ -327,9 +359,9 @@ def main(args):
         
         
         # load gt annotation
-        val_gt_box = val_gt_json[gt_id]['boxes']
         val_gt_text = val_gt_json[gt_id]['texts']
         val_gt_text_enc = val_gt_json[gt_id]['text_encs']
+        val_gt_bbox = val_gt_json[gt_id]['boxes']
         val_gt_poly = val_gt_json[gt_id]['polys']
         val_gt_prompt = val_gt_json[gt_id]['gtprompts']
         
@@ -354,7 +386,6 @@ def main(args):
         # null prompt 
         elif cfg.prompter_args.text_cond_prompt == 'null':
             val_init_prompt = ['']
-        
         
         
         
@@ -415,67 +446,10 @@ def main(args):
             )
             
             
-            # # log val prompts
-            # val_init_prompt = val_init_prompt[0]
-            # lines = []
-            
-            # if cfg.prompter_args.use_gt_prompt:
-            #     lines.append(f"** using GT prompt w/ {cfg.prompter_args.prompt_style}style **\n")
-            #     lines.append(f'GT PROMPT: {val_gt_text}')
-            # elif cfg.prompter_args.use_ts_prompt:
-            #     lines.append(f"** using TS prompt w/ {cfg.prompter_args.prompt_style}style **\n")
-            # elif cfg.prompter_args.use_edit_prompt:
-            #     lines.append(f"** using Editting prompt w/ {cfg.prompter_args.prompt_style}style **\n")
-            # elif cfg.prompter_args.use_vlm_prompt:
-            #     lines.append(f"** using VLM prompt w/ {cfg.prompter_args.prompt_style}style **\n")
-            #     lines.append(f'VLM inference step: {cfg.vlm_args.inf_vlm_step}/{cfg.exp_args.inf_sample_step}')
-            #     lines.append(f'VLM input image: {cfg.vlm_args.vlm_input_img}')
-            #     lines.append(f'VLM input prompt: \n')
-            #     width = 80
-            #     for i in range(0, len(val_vlm_result['vlm_input_prompt']), width):
-            #         lines.append(val_vlm_result['vlm_input_prompt'][i:i+width] + "\n")
-            #     lines.append("\n")
-            # elif cfg.prompter_args.use_null_prompt:
-            #     lines.append(f"** using Null prompt w/ {cfg.prompter_args.prompt_style}style **\n")
-                
-            # # Format prompt
-            # lines.append("initial input prompt:\n")
-            # width = 80
-            # for i in range(0, len(val_init_prompt), width):
-            #     lines.append(val_init_prompt[i:i+width] + "\n")
-            # lines.append("\n")
-            
-            # # Add prediction results
-            # for inf_step, ts_result in enumerate(val_ts_result):
-            #     timestep = ts_result['timestep']
-            #     pred_texts = ts_result['pred_texts']
-            #     ts_pred_text = ts_result['ts_pred_text']
-                
-            #     if cfg.prompter_args.use_gt_prompt:
-            #         lines.append(f"timestep: {timestep:<4}  /  gt_text: {pred_texts}\n")
-            #     elif cfg.prompter_args.use_ts_prompt:
-            #         lines.append(f"timestep: {timestep:<4}  /  ts_pred_text: {pred_texts}\n")
-            #     elif cfg.prompter_args.use_edit_prompt:
-            #         lines.append(f"timestep: {timestep:<4}  /  edit_text: {pred_texts}\n")
-            #     elif cfg.prompter_args.use_vlm_prompt:
-            #         if inf_step < cfg.vlm_args.inf_vlm_step:
-            #             lines.append(f"timestep: {timestep:<4}  /  vlm_pred_text: {pred_texts}  /  ts_pred_text: {ts_pred_text}\n")
-            #         else:
-            #             lines.append(f"timestep: {timestep:<4}  /  ts_pred_text: {pred_texts}\n")
-                
-            
-            # # save prompt as txt
-            # if cfg.exp_args.save_result_prompt:
-            #     txt_save_path = f'{cfg.exp_args.save_val_img_dir}/txt'
-            #     os.makedirs(txt_save_path, exist_ok=True)
-            #     with open(f'{txt_save_path}/{gt_id}.txt', "w") as file:
-            #         for line in lines:
-            #             file.write(line)
-
-            
             # Now convert the list of strings to image
             # img_of_pred_text = text_to_image(lines)
             restored_img = torch.clamp((pure_cldm.vae_decode(val_z) + 1) / 2, min=0, max=1)   # 1 3 512 512
+            save_image(restored_img, './vis_res.jpg')
             
             
             end.record()
@@ -500,6 +474,152 @@ def main(args):
             res_save_path = f'{cfg.exp_args.save_output_dir}/{cfg.dataset.val_dataset_name}/{exp_name}/final_restored_img'
             os.makedirs(res_save_path, exist_ok=True)
             save_image(restored_img, f'{res_save_path}/{lq_id}.png')
+            
+
+            
+            
+
+
+            # ---------------------------------------
+            #       image metric calculation
+            # ---------------------------------------
+
+            # restored pil img -> tensor 
+            val_res_pt = restored_img       # 1 3 512 512 [0,1]
+            val_res_pt = val_res_pt.to(device=accelerator.device, dtype=torch.float32).clamp(0.0, 1.0)   # 1 3 512 512 
+            
+            # gt pil img -> tensor 
+            val_hq_pt = (val_gt + 1.0) / 2.0
+            val_hq_pt = val_hq_pt.to(device=accelerator.device, dtype=torch.float32).clamp(0.0, 1.0)   # 1 3 512 512 
+            
+            # lq pil img -> tensor 
+            val_lq_pt = val_lq
+            val_lq_pt = val_lq_pt.to(device=accelerator.device, dtype=torch.float32).clamp(0.0, 1.0)   # 1 3 512 512 
+
+
+
+
+            # ----------------------------------------------
+            #   Eval on full image
+            # ----------------------------------------------
+            
+            full_metrics = {
+                'psnr': torch.mean(metric_psnr(val_res_pt, val_hq_pt)).item(),
+                'ssim': torch.mean(metric_ssim(val_res_pt, val_hq_pt)).item(),
+                'lpips': torch.mean(metric_lpips(val_res_pt, val_hq_pt)).item(),
+                'dists': torch.mean(metric_dists(val_res_pt, val_hq_pt)).item(),
+                'niqe': torch.mean(metric_niqe(val_res_pt, val_hq_pt)).item(),
+                'musiq': torch.mean(metric_musiq(val_res_pt, val_hq_pt)).item(),
+                'maniqa': torch.mean(metric_maniqa(val_res_pt, val_hq_pt)).item(),
+                'clipiqa': torch.mean(metric_clipiqa(val_res_pt, val_hq_pt)).item()
+            }
+            for k, v in full_metrics.items():
+                metrics[f'{val_data_name}_full_{k}'].append(v)
+
+            # Min–max normalization
+            val_res_pt_norm = (val_res_pt - val_res_pt.min()) / (val_res_pt.max() - val_res_pt.min() + 1e-8)
+            val_hq_pt_norm = (val_hq_pt - val_hq_pt.min()) / (val_hq_pt.max() - val_hq_pt.min() + 1e-8)
+
+            full_norm_metrics = {
+                'psnr': torch.mean(metric_psnr(val_res_pt_norm, val_hq_pt_norm)).item(),
+                'ssim': torch.mean(metric_ssim(val_res_pt_norm, val_hq_pt_norm)).item(),
+                'lpips': torch.mean(metric_lpips(val_res_pt_norm, val_hq_pt_norm)).item(),
+                'dists': torch.mean(metric_dists(val_res_pt_norm, val_hq_pt_norm)).item(),
+                'niqe': torch.mean(metric_niqe(val_res_pt_norm, val_hq_pt_norm)).item(),
+                'musiq': torch.mean(metric_musiq(val_res_pt_norm, val_hq_pt_norm)).item(),
+                'maniqa': torch.mean(metric_maniqa(val_res_pt_norm, val_hq_pt_norm)).item(),
+                'clipiqa': torch.mean(metric_clipiqa(val_res_pt_norm, val_hq_pt_norm)).item()
+            }
+            for k, v in full_norm_metrics.items():
+                metrics[f'{val_data_name}_full_norm_{k}'].append(v)
+
+
+
+
+
+            # ----------------------------------------------
+            #   Eval on bbox cropped text regions
+            # ----------------------------------------------
+            bbox_metrics = {k: [] for k in ['crop_psnr','crop_ssim','crop_lpips','crop_dists', 'crop_niqe','crop_musiq','crop_maniqa','crop_clipiqa']}
+            bbox_metrics_norm = {k: [] for k in ['crop_norm_psnr','crop_norm_ssim','crop_norm_lpips','crop_norm_dists', 'crop_norm_niqe','crop_norm_musiq','crop_norm_maniqa','crop_norm_clipiqa']}
+
+            # Define a dictionary of metric functions
+            metric_fn_dict = {
+                'psnr': metric_psnr,
+                'ssim': metric_ssim,
+                'lpips': metric_lpips,
+                'dists': metric_dists,
+                'niqe': metric_niqe,
+                'musiq': metric_musiq,
+                'maniqa': metric_maniqa,
+                'clipiqa': metric_clipiqa
+            }
+
+            MIN_SAFE_SIZE = 96
+            val_bbox = val_gt_bbox
+            for bbox in val_bbox:
+                x1, y1, x2, y2 = map(int, bbox)
+                res_crop = val_res_pt[:, :, y1:y2, x1:x2]
+                hq_crop = val_hq_pt[:, :, y1:y2, x1:x2]
+
+                Hc, Wc = res_crop.shape[-2:]
+                if Hc < MIN_SAFE_SIZE or Wc < MIN_SAFE_SIZE:
+                    crop_scale = max(MIN_SAFE_SIZE / Hc, MIN_SAFE_SIZE / Wc)
+                    new_h, new_w = int(round(Hc * crop_scale)), int(round(Wc * crop_scale))
+                    res_crop = F.interpolate(res_crop, size=(new_h, new_w), mode='bilinear', align_corners=False)
+                    hq_crop  = F.interpolate(hq_crop, size=(new_h, new_w), mode='bilinear', align_corners=False)
+
+                # Original metrics
+                for k in bbox_metrics.keys():
+                    metric_name = k.replace('crop_', '')
+                    metric_fn = metric_fn_dict[metric_name]
+                    bbox_metrics[k].append(torch.mean(metric_fn(res_crop, hq_crop)).item())
+
+                # Normalized metrics
+                res_crop_norm = (res_crop - res_crop.min()) / (res_crop.max() - res_crop.min() + 1e-8)
+                hq_crop_norm = (hq_crop - hq_crop.min()) / (hq_crop.max() - hq_crop.min() + 1e-8)
+                for k in bbox_metrics_norm.keys():
+                    metric_name = k.replace('crop_norm_', '')
+                    metric_fn = metric_fn_dict[metric_name]
+                    bbox_metrics_norm[k].append(torch.mean(metric_fn(res_crop_norm, hq_crop_norm)).item())
+
+            # Average metrics across bounding boxes
+            for key, vals in bbox_metrics.items():
+                metrics[f'{val_data_name}_{key}'].append(np.mean(vals))
+            for key, vals in bbox_metrics_norm.items():
+                metrics[f'{val_data_name}_{key}'].append(np.mean(vals))
+
+
+
+            # ----------------------------------------------
+            # Save image-level metrics to a text file 
+            # ----------------------------------------------
+            val_img_metric_save_path = f'{cfg.exp_args.save_output_dir}/{cfg.dataset.val_dataset_name}/{exp_name}/final_img_metric'
+            os.makedirs(val_img_metric_save_path, exist_ok=True)
+            save_file = f'{val_img_metric_save_path}/{lq_id}.txt'
+
+            with open(save_file, "w") as f:
+                f.write("\n" + "="*100 + "\n")
+                f.write(f"Metrics for image: {lq_id}\n")
+                # f.write(f"CFG guidance scale: {cfg.data.val.guidance_scale}\n")
+                f.write(f"Using {cfg.prompter_args.text_cond_prompt}\n")
+                f.write("="*100 + "\n")
+                f.write(f"{'Metric':<10} | {'Full':>10} | {'Full (Norm)':>14} | {'Crop (Avg)':>12} | {'Crop Norm (Avg)':>16}\n")
+                f.write("-"*100 + "\n")
+
+                metrics_order = ['psnr','ssim','lpips','dists', 'niqe','musiq','maniqa','clipiqa']
+                for m in metrics_order:
+                    full_val = full_metrics[m]
+                    full_norm_val = full_norm_metrics[m]
+                    crop_val = np.mean(bbox_metrics[f'crop_{m}']) if f'crop_{m}' in bbox_metrics else 0.0
+                    crop_norm_val = np.mean(bbox_metrics_norm[f'crop_norm_{m}']) if f'crop_norm_{m}' in bbox_metrics_norm else 0.0
+                    f.write(f"{m.upper():<10} | {full_val:>10.4f} | {full_norm_val:>14.4f} | {crop_val:>12.4f} | {crop_norm_val:>16.4f}\n")
+                f.write("="*100 + "\n")
+
+
+
+
+            
             
             
             
@@ -594,73 +714,131 @@ def main(args):
                 cv2.imwrite(f'{val_save_path}/{lq_id}.jpg', vis_result[:,:,::-1])
             
 
-                
             
-            # # save sampled image and pred text result 
-            # if cfg.log_args.log_tool is None:
-            #     img_save_path = f'{cfg.exp_args.save_val_img_dir}/{exp_name}'
-            #     os.makedirs(img_save_path, exist_ok=True)
-            #     restored_img_pil = TF.to_pil_image(restored_img.squeeze().cpu())
-            #     restored_img_pil.save(f'{img_save_path}/{gt_id}.png')
-            #     img_of_pred_text.save(f'{img_save_path}/text_{gt_id}.png')
-            
-            
-            # # save sampled images only
-            # if cfg.exp_args.save_result_img:
-            #     img_save_path = f'{cfg.exp_args.save_val_img_dir}/{exp_name}'
-            #     os.makedirs(img_save_path, exist_ok=True)
-            #     restored_img_pil = TF.to_pil_image(restored_img.squeeze().cpu())
-            #     restored_img_pil.save(f'{img_save_path}/{gt_id}.png')
 
-            
-            # log total psnr, ssim, lpips for val
-            tot_val_psnr.append(torch.mean(metric_psnr(restored_img, torch.clamp((val_gt + 1) / 2, min=0, max=1))).item())
-            tot_val_ssim.append(torch.mean(metric_ssim(restored_img, torch.clamp((val_gt + 1) / 2, min=0, max=1))).item())
-            tot_val_lpips.append(torch.mean(metric_lpips(restored_img, torch.clamp((val_gt + 1) / 2, min=0, max=1))).item())
-            tot_val_dists.append(torch.mean(metric_dists(restored_img, torch.clamp((val_gt + 1) / 2, min=0, max=1))).item())
-            tot_val_niqe.append(torch.mean(metric_niqe(restored_img, torch.clamp((val_gt + 1) / 2, min=0, max=1))).item())
-            tot_val_musiq.append(torch.mean(metric_musiq(restored_img, torch.clamp((val_gt + 1) / 2, min=0, max=1))).item())
-            tot_val_maniqa.append(torch.mean(metric_maniqa(restored_img, torch.clamp((val_gt + 1) / 2, min=0, max=1))).item())
-            tot_val_clipiqa.append(torch.mean(metric_clipiqa(restored_img, torch.clamp((val_gt + 1) / 2, min=0, max=1))).item())
-            
-            # log sampling val imgs to wandb
-            if accelerator.is_main_process and cfg.log_args.log_tool == 'wandb':
+    # --------------------------------------------------
+    #       Full image metric calculation
+    # --------------------------------------------------
+    full_tot_val_psnr = np.array(metrics[f'{val_data_name}_full_psnr']).mean()
+    full_tot_val_ssim = np.array(metrics[f'{val_data_name}_full_ssim']).mean()
+    full_tot_val_lpips = np.array(metrics[f'{val_data_name}_full_lpips']).mean()
+    full_tot_val_dists = np.array(metrics[f'{val_data_name}_full_dists']).mean()
+    full_tot_val_niqe = np.array(metrics[f'{val_data_name}_full_niqe']).mean()
+    full_tot_val_musiq = np.array(metrics[f'{val_data_name}_full_musiq']).mean()
+    full_tot_val_maniqa = np.array(metrics[f'{val_data_name}_full_maniqa']).mean()
+    full_tot_val_clipiqa = np.array(metrics[f'{val_data_name}_full_clipiqa']).mean()
+    
+    # min max normalized metric calculation
+    full_norm_tot_val_psnr = np.array(metrics[f'{val_data_name}_full_norm_psnr']).mean()
+    full_norm_tot_val_ssim = np.array(metrics[f'{val_data_name}_full_norm_ssim']).mean()
+    full_norm_tot_val_lpips = np.array(metrics[f'{val_data_name}_full_norm_lpips']).mean()
+    full_norm_tot_val_dists = np.array(metrics[f'{val_data_name}_full_norm_dists']).mean()
+    full_norm_tot_val_niqe = np.array(metrics[f'{val_data_name}_full_norm_niqe']).mean()
+    full_norm_tot_val_musiq = np.array(metrics[f'{val_data_name}_full_norm_musiq']).mean()
+    full_norm_tot_val_maniqa = np.array(metrics[f'{val_data_name}_full_norm_maniqa']).mean()
+    full_norm_tot_val_clipiqa = np.array(metrics[f'{val_data_name}_full_norm_clipiqa']).mean()
 
-                # log sampling val metrics 
-                wandb.log({f'sampling_val_METRIC/val_psnr': torch.mean(metric_psnr(
-                                                                                restored_img, 
-                                                                                torch.clamp((val_gt + 1) / 2, min=0, max=1))).item(),
-                        f'sampling_val_METRIC/val_ssim': torch.mean(metric_ssim(
-                                                                                restored_img, 
-                                                                                torch.clamp((val_gt + 1) / 2, min=0, max=1))).item(),
-                        f'sampling_val_METRIC/val_lpips': torch.mean(metric_lpips(
-                                                                                restored_img, 
-                                                                                torch.clamp((val_gt + 1) / 2, min=0, max=1))).item(),
-                        f'sampling_val_METRIC/val_dists': torch.mean(metric_dists(
-                                                                                restored_img, 
-                                                                                torch.clamp((val_gt + 1) / 2, min=0, max=1))).item(),
-                        f'sampling_val_METRIC/val_niqe': torch.mean(metric_niqe(
-                                                                                restored_img, 
-                                                                                torch.clamp((val_gt + 1) / 2, min=0, max=1))).item(),
-                        f'sampling_val_METRIC/val_musiq': torch.mean(metric_musiq(
-                                                                                restored_img, 
-                                                                                torch.clamp((val_gt + 1) / 2, min=0, max=1))).item(),
-                        f'sampling_val_METRIC/val_maniqa': torch.mean(metric_maniqa(
-                                                                                restored_img, 
-                                                                                torch.clamp((val_gt + 1) / 2, min=0, max=1))).item(),
-                        f'sampling_val_METRIC/val_clipiqa': torch.mean(metric_clipiqa(
-                                                                                restored_img, 
-                                                                                torch.clamp((val_gt + 1) / 2, min=0, max=1))).item(),
-                        })
-                
-                # log sampling val images 
-                wandb.log({ f'sampling_val_FINAL_VIS/{gt_id}_val_gt': wandb.Image((val_gt + 1) / 2, caption=f'gt_img'),
-                            f'sampling_val_FINAL_VIS/{gt_id}_val_lq': wandb.Image(val_lq, caption=f'lq_img'),
-                            f'sampling_val_FINAL_VIS/{gt_id}_val_cleaned': wandb.Image(val_clean, caption=f'cleaned_img'),
-                            f'sampling_val_FINAL_VIS/{gt_id}_val_sampled': wandb.Image(torch.clamp((pure_cldm.vae_decode(val_z) + 1) / 2, 0, 1), caption=f'sampled_img'),
-                            f'sampling_val_FINAL_VIS/{gt_id}_val_init_prompts': wandb.Image(img_of_pred_text, caption='prompts used for sampling'),
-                        })
-                wandb.log({f'sampling_val_FINAL_VIS/{gt_id}_val_all': wandb.Image(torch.concat([val_lq, val_clean, torch.clamp((pure_cldm.vae_decode(val_z) + 1) / 2, 0, 1), val_gt], dim=2), caption='lq_clean_sample,gt')})
+
+
+    # --------------------------------------------------
+    #       Cropped image metric calculation
+    # --------------------------------------------------
+    crop_tot_val_psnr = np.array(metrics[f'{val_data_name}_crop_psnr']).mean()
+    crop_tot_val_ssim = np.array(metrics[f'{val_data_name}_crop_ssim']).mean()
+    crop_tot_val_lpips = np.array(metrics[f'{val_data_name}_crop_lpips']).mean()
+    crop_tot_val_dists = np.array(metrics[f'{val_data_name}_crop_dists']).mean()
+    crop_tot_val_niqe = np.array(metrics[f'{val_data_name}_crop_niqe']).mean()
+    crop_tot_val_musiq = np.array(metrics[f'{val_data_name}_crop_musiq']).mean()
+    crop_tot_val_maniqa = np.array(metrics[f'{val_data_name}_crop_maniqa']).mean()
+    crop_tot_val_clipiqa = np.array(metrics[f'{val_data_name}_crop_clipiqa']).mean()
+    
+    # min max normalized metric calculation
+    crop_norm_tot_val_psnr = np.array(metrics[f'{val_data_name}_crop_norm_psnr']).mean()
+    crop_norm_tot_val_ssim = np.array(metrics[f'{val_data_name}_crop_norm_ssim']).mean()
+    crop_norm_tot_val_lpips = np.array(metrics[f'{val_data_name}_crop_norm_lpips']).mean()
+    crop_norm_tot_val_dists = np.array(metrics[f'{val_data_name}_crop_norm_dists']).mean()
+    crop_norm_tot_val_niqe = np.array(metrics[f'{val_data_name}_crop_norm_niqe']).mean()
+    crop_norm_tot_val_musiq = np.array(metrics[f'{val_data_name}_crop_norm_musiq']).mean()
+    crop_norm_tot_val_maniqa = np.array(metrics[f'{val_data_name}_crop_norm_maniqa']).mean()
+    crop_norm_tot_val_clipiqa = np.array(metrics[f'{val_data_name}_crop_norm_clipiqa']).mean()
+
+
+    # -------------------------------------------------------------------------
+    # Print and log combined FULL + CROP evaluation results
+    # -------------------------------------------------------------------------
+    if accelerator.is_main_process:
+        output_lines = []
+        output_lines.append("\n" + "="*100)
+        output_lines.append(f"Validation Results for '{val_data_name}' Dataset")
+        output_lines.append("="*100)
+        output_lines.append(f"{'Metric':<10} | {'Full':>10} | {'Full (Norm)':>14} | {'Crop':>10} | {'Crop (Norm)':>14}")
+        output_lines.append("-"*100)
+        output_lines.append(f"{'PSNR':<10} | {full_tot_val_psnr:>10.4f} | {full_norm_tot_val_psnr:>14.4f} | {crop_tot_val_psnr:>10.4f} | {crop_norm_tot_val_psnr:>14.4f}")
+        output_lines.append(f"{'SSIM':<10} | {full_tot_val_ssim:>10.4f} | {full_norm_tot_val_ssim:>14.4f} | {crop_tot_val_ssim:>10.4f} | {crop_norm_tot_val_ssim:>14.4f}")
+        output_lines.append(f"{'LPIPS':<10} | {full_tot_val_lpips:>10.4f} | {full_norm_tot_val_lpips:>14.4f} | {crop_tot_val_lpips:>10.4f} | {crop_norm_tot_val_lpips:>14.4f}")
+        output_lines.append(f"{'DISTS':<10} | {full_tot_val_dists:>10.4f} | {full_norm_tot_val_dists:>14.4f} | {crop_tot_val_dists:>10.4f} | {crop_norm_tot_val_dists:>14.4f}")
+        output_lines.append(f"{'NIQE':<10} | {full_tot_val_niqe:>10.4f} | {full_norm_tot_val_niqe:>14.4f} | {crop_tot_val_niqe:>10.4f} | {crop_norm_tot_val_niqe:>14.4f}")
+        output_lines.append(f"{'MUSIQ':<10} | {full_tot_val_musiq:>10.4f} | {full_norm_tot_val_musiq:>14.4f} | {crop_tot_val_musiq:>10.4f} | {crop_norm_tot_val_musiq:>14.4f}")
+        output_lines.append(f"{'MANIQA':<10} | {full_tot_val_maniqa:>10.4f} | {full_norm_tot_val_maniqa:>14.4f} | {crop_tot_val_maniqa:>10.4f} | {crop_norm_tot_val_maniqa:>14.4f}")
+        output_lines.append(f"{'CLIPIQA':<10} | {full_tot_val_clipiqa:>10.4f} | {full_norm_tot_val_clipiqa:>14.4f} | {crop_tot_val_clipiqa:>10.4f} | {crop_norm_tot_val_clipiqa:>14.4f}")
+        output_lines.append("="*100 + "\n")
+
+        # Print to console
+        for line in output_lines:
+            print(line)
+
+        # Save to text file
+        val_metric_save_path = f'{cfg.exp_args.save_output_dir}/{val_data_name}/{exp_name}'
+        os.makedirs(val_metric_save_path, exist_ok=True)
+        save_path = f"{val_metric_save_path}/final_{val_data_name}_metric.txt"
+        with open(save_path, "w") as f:
+            for line in output_lines:
+                f.write(line + "\n")
+
+        # ---------------------------------------------------------------------
+        # Log to WandB
+        # ---------------------------------------------------------------------
+        if cfg.log_args.log_tool == 'wandb':
+            wandb.log({
+                # --- Full Image ---
+                f'val_metric_{val_data_name}_full/psnr': full_tot_val_psnr,
+                f'val_metric_{val_data_name}_full/ssim': full_tot_val_ssim,
+                f'val_metric_{val_data_name}_full/lpips': full_tot_val_lpips,
+                f'val_metric_{val_data_name}_full/dists': full_tot_val_dists,
+                f'val_metric_{val_data_name}_full/niqe': full_tot_val_niqe,
+                f'val_metric_{val_data_name}_full/musiq': full_tot_val_musiq,
+                f'val_metric_{val_data_name}_full/maniqa': full_tot_val_maniqa,
+                f'val_metric_{val_data_name}_full/clipiqa': full_tot_val_clipiqa,
+
+                f'val_metric_{val_data_name}_full_norm/psnr': full_norm_tot_val_psnr,
+                f'val_metric_{val_data_name}_full_norm/ssim': full_norm_tot_val_ssim,
+                f'val_metric_{val_data_name}_full_norm/lpips': full_norm_tot_val_lpips,
+                f'val_metric_{val_data_name}_full_norm/dists': full_norm_tot_val_dists,
+                f'val_metric_{val_data_name}_full_norm/niqe': full_norm_tot_val_niqe,
+                f'val_metric_{val_data_name}_full_norm/musiq': full_norm_tot_val_musiq,
+                f'val_metric_{val_data_name}_full_norm/maniqa': full_norm_tot_val_maniqa,
+                f'val_metric_{val_data_name}_full_norm/clipiqa': full_norm_tot_val_clipiqa,
+
+                # --- Cropped Region ---
+                f'val_metric_{val_data_name}_crop/psnr': crop_tot_val_psnr,
+                f'val_metric_{val_data_name}_crop/ssim': crop_tot_val_ssim,
+                f'val_metric_{val_data_name}_crop/lpips': crop_tot_val_lpips,
+                f'val_metric_{val_data_name}_crop/dists': crop_tot_val_dists,
+                f'val_metric_{val_data_name}_crop/niqe': crop_tot_val_niqe,
+                f'val_metric_{val_data_name}_crop/musiq': crop_tot_val_musiq,
+                f'val_metric_{val_data_name}_crop/maniqa': crop_tot_val_maniqa,
+                f'val_metric_{val_data_name}_crop/clipiqa': crop_tot_val_clipiqa,
+
+                f'val_metric_{val_data_name}_crop_norm/psnr': crop_norm_tot_val_psnr,
+                f'val_metric_{val_data_name}_crop_norm/ssim': crop_norm_tot_val_ssim,
+                f'val_metric_{val_data_name}_crop_norm/lpips': crop_norm_tot_val_lpips,
+                f'val_metric_{val_data_name}_crop_norm/dists': crop_norm_tot_val_dists,
+                f'val_metric_{val_data_name}_crop_norm/niqe': crop_norm_tot_val_niqe,
+                f'val_metric_{val_data_name}_crop_norm/musiq': crop_norm_tot_val_musiq,
+                f'val_metric_{val_data_name}_crop_norm/maniqa': crop_norm_tot_val_maniqa,
+                f'val_metric_{val_data_name}_crop_norm/clipiqa': crop_norm_tot_val_clipiqa,
+            })
+
 
     print(f"Total validation images: {len_val_ds}")
     print(f"Total validation time: {np.sum(inf_time)} seconds")
@@ -668,32 +846,7 @@ def main(args):
     print(f'Average image restoration module time: {img_module_avg} s')
     print(f'Average text spotting module time: {ts_module_avg} s')
     
-        
-    # average using numpy
-    tot_val_psnr = np.array(tot_val_psnr).mean()
-    tot_val_ssim = np.array(tot_val_ssim).mean()
-    tot_val_lpips = np.array(tot_val_lpips).mean()
-    tot_val_dists = np.array(tot_val_dists).mean()
-    tot_val_niqe = np.array(tot_val_niqe).mean()
-    tot_val_musiq = np.array(tot_val_musiq).mean()
-    tot_val_maniqa = np.array(tot_val_maniqa).mean()
-    tot_val_clipiqa = np.array(tot_val_clipiqa).mean()
-
-
-    # log total val metrics 
-    if accelerator.is_main_process and cfg.log_args.log_tool == 'wandb':
-        wandb.log({
-            f'sampling_val_METRIC/tot_val_psnr': tot_val_psnr,
-            f'sampling_val_METRIC/tot_val_ssim': tot_val_ssim,
-            f'sampling_val_METRIC/tot_val_lpips': tot_val_lpips,
-            f'sampling_val_METRIC/tot_val_dists': tot_val_dists,
-            f'sampling_val_METRIC/tot_val_niqe': tot_val_niqe,
-            f'sampling_val_METRIC/tot_val_musiq': tot_val_musiq,
-            f'sampling_val_METRIC/tot_val_maniqa': tot_val_maniqa,
-            f'sampling_val_METRIC/tot_val_clipiqa': tot_val_clipiqa,
-        })
-        
-
+    
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser()

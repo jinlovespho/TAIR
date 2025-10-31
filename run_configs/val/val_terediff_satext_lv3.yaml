@@ -99,6 +99,7 @@ dataset:
   gt_img_path: /home/cvlab08/projects/data2/text_restoration/100K/test
   lq_img_path: /home/cvlab08/projects/data2/text_restoration/SAMText_test_degradation/lv3
   gt_ann_path: /home/cvlab08/projects/data2/text_restoration/100K/test/dataset.json
+  val_img_id: []
 
 train:
   sd_path: ./weights/sd2.1-base-zsnr-laionaes5.ckpt       

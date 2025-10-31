@@ -29,10 +29,7 @@ def load_experiment_settings(accelerator, cfg):
         
     elif cfg.exp_args.mode == 'VAL':
         
-        if cfg.prompter_args.use_vlm_prompt:
-            exp_name=f'{cfg.log_args.user}_server{cfg.log_args.server}_gpu{cfg.log_args.gpu}_{cfg.dataset.val_dataset_name}_{cfg.exp_args.mode}_{cfg.exp_args.model_name}_infSampleStep{cfg.exp_args.inf_sample_step}_{cfg.vlm_args.vlm_name}_vlmInput{cfg.vlm_args.vlm_input_img}_vlmstep{cfg.vlm_args.inf_vlm_step}_vlmCorrection{cfg.vlm_args.vlm_text_correction}'
-        else:
-            exp_name=f'{cfg.log_args.user}_server{cfg.log_args.server}_gpu{cfg.log_args.gpu}_{cfg.dataset.val_dataset_name}_{cfg.exp_args.mode}_{cfg.exp_args.model_name}_infSampleStep{cfg.exp_args.inf_sample_step}'
+        exp_name=f'{cfg.val_args.eval_region}__{cfg.exp_args.model_name}__infstep{cfg.exp_args.inf_sample_step}__{cfg.prompter_args.text_cond_prompt}-prompt'
         exp_dir=None
         ckpt_dir=None
 
@@ -41,7 +38,7 @@ def load_experiment_settings(accelerator, cfg):
         if cfg.log_args.log_tool == 'wandb':
             wandb.login(key=cfg.log_args.wandb_key)
             wandb.init(project=cfg.log_args.wandb_proj_name, 
-                    name=exp_name, 
+                    name=f'{cfg.exp_args.mode}__{cfg.dataset.val_dataset_name}__serv{cfg.log_args.server}gpu{cfg.log_args.gpu}__{exp_name}', 
                     config=argparse.Namespace(**OmegaConf.to_container(cfg, resolve=True))
             )
         return exp_dir, ckpt_dir, exp_name, None

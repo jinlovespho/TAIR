@@ -328,7 +328,6 @@ class SpacedSampler(Sampler):
         
 
 
-
         # save prompt
         if cfg.exp_args.save_result_prompt:
             # set save path for val

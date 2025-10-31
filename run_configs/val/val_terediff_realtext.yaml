@@ -99,6 +99,8 @@ dataset:
   gt_img_path: /home/cvlab08/projects/data2/text_restoration/tair_published/real_text/HQ
   lq_img_path: /home/cvlab08/projects/data2/text_restoration/tair_published/real_text/LQ
   gt_ann_path: /home/cvlab08/projects/data2/text_restoration/tair_published/real_text/realtext_ann.json
+  # val_img_id: []
+  val_img_id: [Canon_001_HR_crop_1, Canon_21_x4_5_crop_0, Canon_24_x4_21_crop_0, Canon_30_x4_44_crop_0, Canon_31_x4_52_crop_0, Canon_32_x4_21_crop_0, Canon_32_x4_23_crop_0, Canon_33_x4_33_crop_0, Canon_37_x4_45_crop_0, Canon_41_x4_32_crop_0, Canon_41_x4_35_crop_0, DSC_0972_x4_13_crop_0, DSC_0984_x4_2_crop_0, DSC_0984_x4_6_crop_0, DSC_1023_x4_16_crop_0, DSC_1330_x4_4_crop_0, DSC_1342_x4_6_crop_0,  ]
 
 
 train:
@@ -121,7 +123,15 @@ exp_args:
   # resume_ckpt_dir: model_ckpts/jihye/stage1/0056000_real.pt
   inf_sample_step: 50
   save_result_prompt: True
-  save_output_dir: ./result_val
+  save_output_dir: ./result_val/few_eval
+  # save_output_dir: ./result_val/full_eval
+  msg: ""
+
+
+
+val_args:
+  # choose from ['crop', 'full']
+  eval_region: crop
 
 
 
@@ -150,19 +160,22 @@ prompter_args:
 
 vlm_args:
   vlm_name: 
-  vlm_input_img:   # [choose from LQ, CLEAN, RESTORE]
+  # [choose from LQ, CLEAN, RESTORE]
+  vlm_input_img:   
   inf_vlm_step: 
   vlm_text_correction: 
   
 
 log_args:
-  log_tool: wandba
+  log_tool: wandb
   wandb_key: e32eed0c2509bf898b850b0065ab62345005fb73
   # wandb_proj_name: TAIR_EXTENSION
-  wandb_proj_name: cvpr26_tair_extension_terediff
-  user: pho
-  server: 20
-  gpu: 1
+  # wandb_proj_name: cvpr26_tair_extension_terediff
+  wandb_proj_name: cvpr26_tair2_val
+  user:
+  server: 08
+  gpu: 3
+
 
 vis_args:
   vis_attn_map: False

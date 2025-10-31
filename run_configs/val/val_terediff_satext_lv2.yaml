@@ -97,8 +97,9 @@ model:
 dataset:
   val_dataset_name: satext_lv2
   gt_img_path: /home/cvlab08/projects/data2/text_restoration/100K/test
-  lq_img_path: /home/cvlab08/projects/data2/text_restoration/SAMText_test_degradation/lv3
+  lq_img_path: /home/cvlab08/projects/data2/text_restoration/SAMText_test_degradation/lv2
   gt_ann_path: /home/cvlab08/projects/data2/text_restoration/100K/test/dataset.json
+  val_img_id: []
 
 
 train:
@@ -123,6 +124,27 @@ exp_args:
   inf_sample_step: 50
   save_result_prompt: True
   save_output_dir: ./result_val
+  # msg: ""
+  # msg: "clamp01-09"
+  # msg: "clamp02-08"
+  # msg: "clamp03-07"
+  # msg: "clamp04_06"
+  # msg: "clamp00-08"
+  # msg: "clamp02-10"
+  
+  # msg: "clip01-09"
+  # msg: "clip02-08"
+  # msg: "clip03-07"
+  # msg: "clip00-08"
+  # msg: "clip02-10"
+  msg: ""
+
+
+
+val_args:
+  # choose from ['crop', 'full']
+  eval_region: full
+
 
 
 
@@ -159,12 +181,13 @@ vlm_args:
   
 
 log_args:
-  log_tool: wandba
+  log_tool: wandb
   wandb_key: e32eed0c2509bf898b850b0065ab62345005fb73
-  wandb_proj_name: TAIR_EXTENSION
+  # wandb_proj_name: TAIR_EXTENSION
+  wandb_proj_name: cvpr26_tair2_val
   user: pho
-  server: 8
-  gpu: 4
+  server: 08
+  gpu: 0
 
 vis_args:
   vis_attn_map: False

@@ -97,8 +97,9 @@ model:
 dataset:
   val_dataset_name: satext_lv1
   gt_img_path: /home/cvlab08/projects/data2/text_restoration/100K/test
-  lq_img_path: /home/cvlab08/projects/data2/text_restoration/SAMText_test_degradation/lv3
+  lq_img_path: /home/cvlab08/projects/data2/text_restoration/SAMText_test_degradation/lv1
   gt_ann_path: /home/cvlab08/projects/data2/text_restoration/100K/test/dataset.json
+  val_img_id: []
 
 
 
@@ -137,9 +138,9 @@ ocr_args:
 prompter_args:
   prompt_style: CAPTION   # choose from [CAPTION, TAG] for prompting styles
   # choose from [gt, null, pred_tsm, pred_vlm]
-  text_cond_prompt: "null"
+  # text_cond_prompt: "null"
   # text_cond_prompt: "gt"
-  # text_cond_prompt: "pred_tsm"
+  text_cond_prompt: "pred_tsm"
   use_edit_prompt: 
   editting_text: 
   use_vlm_prompt: 
@@ -151,11 +152,11 @@ prompter_args:
 
 
 vlm_args:
-  # vlm_device: "cuda:5"
-  vlm_name: qwenVL3B
-  vlm_input_img: CLEAN  # [choose from LQ, CLEAN]
-  inf_vlm_step: 50
-  vlm_text_correction: True
+  vlm_name: 
+  # [choose from LQ, CLEAN, RESTORE]
+  vlm_input_img:   
+  inf_vlm_step: 
+  vlm_text_correction: 
   
 
 log_args:
@@ -163,11 +164,11 @@ log_args:
   wandb_key: e32eed0c2509bf898b850b0065ab62345005fb73
   wandb_proj_name: TAIR_EXTENSION
   user: pho
-  server: 18
+  server: 8
   gpu: 3
 
 vis_args:
-  vis_attn_map: True
+  vis_attn_map: False
   # attn_map_save_dir: ./vis/camap/satext_lv1/terediff_stage3_tsprompt
   # attn_map_save_dir: ./vis/camap/satext_lv1/terediff_stage3_gtprompt_v2
   attn_map_save_dir: ./vis/camap/satext_lv1/terediff_stage1_gtprompt_v2

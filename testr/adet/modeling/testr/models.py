@@ -9,6 +9,7 @@ from testr.adet.layers.pos_encoding import PositionalEncoding1D
 from testr.adet.utils.misc import NestedTensor, inverse_sigmoid_offset, nested_tensor_from_tensor_list, sigmoid_offset
 from testr.adet.layers.pos_encoding import PositionalEncoding2D
 
+
 class MLP(nn.Module):
     """ Very simple multi-layer perceptron (also called FFN)"""
 
@@ -119,12 +120,167 @@ class TESTR(nn.Module):
         extracted_feats = samples
         pos = [self.pos_enc_2d(x) for x in extracted_feats]
         
+        
+        
+        # # quan_min = 0.1
+        # # quan_max = 0.9 
+        
+        # quan_min = 0.2
+        # quan_max = 0.8 
+        
+        
+        # # quan_min = 0.4
+        # # quan_max = 0.6 
+        
+        # # quan_min = 0.3
+        # # quan_max = 0.7 
+        
+        # # quan_min = 0.0
+        # # quan_max = 0.8 
+        
+        # # quan_min = 0.2
+        # # quan_max = 1.0 
+        
+                
+        # # clamp feat values 
+        # feat_min = extracted_feats[0].quantile(quan_min)
+        # feat_max = extracted_feats[0].quantile(quan_max)
+        # # extracted_feats[0] = torch.clamp(extracted_feats[0], feat_min, feat_max)    # 1 c h w  
+        # extracted_feats[0] = torch.clip(extracted_feats[0], feat_min, feat_max)    # 1 c h w  
+        # for i in range(1, len(extracted_feats)):
+        #     # clamp feat values 
+        #     feat_min = extracted_feats[i].quantile(quan_min)
+        #     feat_max = extracted_feats[i].quantile(quan_max)
+        #     # extracted_feats[i] = torch.clamp(extracted_feats[i], feat_min, feat_max)    # 1 c h w 
+        #     extracted_feats[i] = torch.clip(extracted_feats[i], feat_min, feat_max)    # 1 c h w 
+            
+
         srcs = []
         masks = []
         for l, feat in enumerate(extracted_feats):
             b, _, feat_H, feat_W = feat.shape
             srcs.append(self.diff_feat_proj[l](feat))
             masks.append(torch.zeros(b, feat_H, feat_W).to(bool).to(feat.device))
+        
+    
+
+        
+        # from torchvision.utils import save_image 
+        # import torch.nn.functional as F 
+        
+        
+        # quan_min = 0.2
+        # quan_max = 0.8 
+        
+        # print(f'Before Extracted feat0 min: ', extracted_feats[0].min())
+        # print(f'Before Extracted feat0 max: ', extracted_feats[0].max())
+        # print(f'Before Extracted feat0 mean: ', extracted_feats[0].mean())
+        # print(f'Before Extracted feat0 median: ', extracted_feats[0].median())
+        # print()
+        
+        # # clamp feat values 
+        # feat_min = extracted_feats[0].quantile(quan_min)
+        # feat_max = extracted_feats[0].quantile(quan_max)
+        # extracted_feats[0] = torch.clamp(extracted_feats[0], feat_min, feat_max)    # 1 c h w 
+        
+        # print(f'After Extracted feat0 min: ', extracted_feats[0].min())
+        # print(f'After Extracted feat0 max: ', extracted_feats[0].max())
+        # print(f'After Extracted feat0 mean: ', extracted_feats[0].mean())
+        # print(f'After Extracted feat0 median: ', extracted_feats[0].median())
+        # print('-'*50)
+        # print()
+        
+        # vis_feat = extracted_feats[0].mean(dim=1).unsqueeze(dim=1)  # 1 1 h w 
+        # vis_feat = (vis_feat-vis_feat.min())/(vis_feat.max()-vis_feat.min())    # [0,1]
+        # vis_feat = F.interpolate(vis_feat, (512,512), mode='bilinear', align_corners=False) # 1 1 512 512
+        
+        # vis0 = vis_feat
+        
+        # for i in range(1, len(extracted_feats)):
+            
+        #     print(f'Before Extracted feat{i} min: ', extracted_feats[i].min())
+        #     print(f'Before Extracted feat{i} max: ', extracted_feats[i].max())
+        #     print(f'Before Extracted feat{i} mean: ', extracted_feats[i].mean())
+        #     print(f'Before Extracted feat{i} median: ', extracted_feats[i].median())
+        #     print()
+            
+        #     # clamp feat values 
+        #     feat_min = extracted_feats[i].quantile(quan_min)
+        #     feat_max = extracted_feats[i].quantile(quan_max)
+        #     extracted_feats[i] = torch.clamp(extracted_feats[i], feat_min, feat_max)    # 1 c h w 
+            
+        #     print(f'After Extracted feat{i} min: ', extracted_feats[i].min())
+        #     print(f'After Extracted feat{i} max: ', extracted_feats[i].max())
+        #     print(f'After Extracted feat{i} mean: ', extracted_feats[i].mean())
+        #     print(f'After Extracted feat{i} median: ', extracted_feats[i].median())
+        #     print('-'*50)
+        #     print()
+            
+        #     vis_feat = extracted_feats[i].mean(dim=1).unsqueeze(dim=1)  # 1 1 h w 
+        #     vis_feat = (vis_feat-vis_feat.min())/(vis_feat.max()-vis_feat.min())    # [0,1]
+        #     vis_feat = F.interpolate(vis_feat, (512,512), mode='bilinear', align_corners=False) # 1 1 512 512
+            
+        #     vis0 = torch.concat([vis0, vis_feat], dim=3)
+        # # save_image(vis0, f'./vis_feat_{quan_min}_{quan_max}.jpg')
+        
+    
+    
+        
+        # srcs = []
+        # masks = []
+        # for l, feat in enumerate(extracted_feats):
+        #     b, _, feat_H, feat_W = feat.shape
+        #     srcs.append(self.diff_feat_proj[l](feat))
+        #     masks.append(torch.zeros(b, feat_H, feat_W).to(bool).to(feat.device))
+        
+        
+        
+        # # # clamp feat values 
+        # # feat_min = srcs[0].quantile(quan_min)
+        # # feat_max = srcs[0].quantile(quan_max)
+        # # srcs[0] = torch.clamp(srcs[0], feat_min, feat_max)    # 1 c h w 
+        
+        # vis_feat = srcs[0].mean(dim=1).unsqueeze(dim=1)  # 1 1 h w 
+        # vis_feat = (vis_feat-vis_feat.min())/(vis_feat.max()-vis_feat.min())    # [0,1]
+        # vis_feat = F.interpolate(vis_feat, (512,512), mode='bilinear', align_corners=False) # 1 1 512 512
+        
+        # vis1 = vis_feat
+        
+        # for i in range(1, len(srcs)):
+            
+        #     # # clamp feat values 
+        #     # feat_min = srcs[i].quantile(quan_min)
+        #     # feat_max = srcs[i].quantile(quan_max)
+        #     # srcs[i] = torch.clamp(srcs[i], feat_min, feat_max)    # 1 c h w 
+            
+        #     vis_feat = srcs[i].mean(dim=1).unsqueeze(dim=1)  # 1 1 h w 
+        #     vis_feat = (vis_feat-vis_feat.min())/(vis_feat.max()-vis_feat.min())    # [0,1]
+        #     vis_feat = F.interpolate(vis_feat, (512,512), mode='bilinear', align_corners=False) # 1 1 512 512
+            
+        #     vis1 = torch.concat([vis1, vis_feat], dim=3)
+        # # save_image(vis1, f'./vis_src_{quan_min}_{quan_max}.jpg')
+        
+        # # save both feat and src
+        # vis = torch.concat([vis0, vis1], dim=2)
+        # save_image(vis, f'./vis_{quan_min}_{quan_max}.jpg')
+            
+
+
+        '''
+            (Pdb) extracted_feats[0].shape - torch.Size([1, 1280, 16, 16])
+            (Pdb) extracted_feats[1].shape - torch.Size([1, 1280, 32, 32])
+            (Pdb) extracted_feats[2].shape - torch.Size([1, 640, 64, 64])
+            (Pdb) extracted_feats[3].shape - torch.Size([1, 320, 64, 64])
+            
+            after applying conv layer
+            
+            (Pdb) srcs[0].shape - torch.Size([1, 256, 16, 16])
+            (Pdb) srcs[1].shape - torch.Size([1, 256, 32, 32])
+            (Pdb) srcs[2].shape - torch.Size([1, 256, 64, 64])
+            (Pdb) srcs[3].shape - torch.Size([1, 256, 64, 64])
+        '''
+        
+        
 
         ctrl_point_embed = self.ctrl_point_embed.weight[None, ...].repeat(self.num_proposals, 1, 1)                     
         text_pos_embed = self.text_pos_embed(self.text_embed.weight)[None, ...].repeat(self.num_proposals, 1, 1)        
